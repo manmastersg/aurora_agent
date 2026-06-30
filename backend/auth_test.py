@@ -1,7 +1,11 @@
+import asyncio
 import json
 import os
+import subprocess
+import tempfile
 import time
 import traceback
+from pathlib import Path
 
 from openai import AsyncOpenAI
 
@@ -20,6 +24,34 @@ def load_llm_config():
         (p for p in config["providers"] if p.get("is_active")), config["providers"][0]
     )
     return active_provider
+
+
+async def run_tekmos_analyzer(pdf_path: str) -> str:
+    """
+    Run tekmos_analyzer.py against a PDF and return its stdout.
+    Raises RuntimeError on failure.
+    """
+    loop = asyncio.get_event_loop()
+    script = Path(__file__).parent / "tekmos_analyzer.py"
+    cmd = [
+        "python3",
+        str(script),
+        str(pdf_path),
+        "--max-pages",
+        "6",
+    ]
+    result = await loop.run_in_executor(
+        None,
+        lambda: subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        ),
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"PaddleOCR failed:\n{result.stderr[-2000:]}")
+    return result.stdout
 
 
 # Temporary user store
@@ -67,6 +99,90 @@ async def start():
 @cl.on_message
 async def main(message: cl.Message):
     try:
+        # ---- TekMOS PDF upload handling ----
+        pdf_elements = [
+            el for el in (message.elements or [])
+            if getattr(el, "name", "").lower().endswith(".pdf")
+        ]
+        if pdf_elements:
+            pdf_el = pdf_elements[0]
+            suffix = ".pdf"
+            tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+            tmp.close()
+            try:
+                if getattr(pdf_el, "content", None) is not None:
+                    Path(tmp.name).write_bytes(pdf_el.content)
+                elif getattr(pdf_el, "path", None):
+                    Path(tmp.name).write_bytes(Path(pdf_el.path).read_bytes())
+                else:
+                    raise RuntimeError("Uploaded PDF has no accessible content or path.")
+            except Exception as e:
+                os.unlink(tmp.name)
+                raise RuntimeError(f"Failed to save uploaded PDF: {e}")
+
+            status = cl.Message(
+                content="⏳ Analyzing PDF… running TekMOS OCR (pages 1–6)",
+                author="TekMOS Analyzer",
+            )
+            await status.send()
+
+            try:
+                stdout = await run_tekmos_analyzer(tmp.name)
+                await status.remove()
+
+                llm_config = load_llm_config()
+                client = AsyncOpenAI(
+                    base_url=llm_config["base_url"], api_key=llm_config["api_key"]
+                )
+                model_name = llm_config["model"]
+
+                llm_response = await client.chat.completions.create(
+                    model=model_name,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are a video quality analyst. "
+                                "Explain TekMOS results in plain, human-friendly language. "
+                                "Do not use functions or tool calls."
+                            ),
+                        },
+                        {
+                            "role": "user",
+                            "content": (
+                                "Here are the TekMOS analysis results from an Aurora video report:\n\n"
+                                f"{stdout}\n\n"
+                                "Please analyze these results and explain:\n"
+                                "1. What the TekMOS score tells us about the video quality.\n"
+                                "2. What each distortion type means in plain language.\n"
+                                "3. The overall severity and likely causes.\n"
+                                "4. Any practical recommendations.\n\n"
+                                "Keep it concise and easy to understand."
+                            ),
+                        },
+                    ],
+                    stream=False,
+                )
+
+                llm_text = llm_response.choices[0].message.content or stdout
+                await cl.Message(
+                    content=llm_text,
+                    author="TekMOS Analyzer",
+                ).send()
+            except Exception as e:
+                await status.remove()
+                await cl.Message(
+                    content=f"❌ TekMOS analysis failed: {e}",
+                    author="TekMOS Analyzer",
+                ).send()
+            finally:
+                try:
+                    os.unlink(tmp.name)
+                except OSError:
+                    pass
+            return
+        # ---- End TekMOS PDF upload handling ----
+
         # Get history from session
         history = cl.user_session.get("history")
         history.append({"role": "user", "content": message.content})
