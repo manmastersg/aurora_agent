@@ -12,6 +12,7 @@ venv
 .DS_Store
 
 **/.chainlit/*
+!**/.chainlit/config.toml
 chainlit.md
 
 cypress/screenshots
