@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -54,6 +55,231 @@ async def run_tekmos_analyzer(pdf_path: str) -> str:
     return result.stdout
 
 
+def parse_tekmos_output(stdout: str, filename: str) -> dict:
+    """Parse tekmos_analyzer.py stdout into a structured dict."""
+    result = {
+        "name": filename,
+        "score_avg": None,
+        "score_min": None,
+        "score_max": None,
+        "distortions": {},
+        "raw": stdout,
+    }
+
+    # Score chart
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Average:"):
+            result["score_avg"] = float(stripped.split(":")[1].strip())
+        elif stripped.startswith("Minimum:"):
+            result["score_min"] = float(stripped.split(":")[1].strip())
+        elif stripped.startswith("Maximum:"):
+            result["score_max"] = float(stripped.split(":")[1].strip())
+
+    # Distortion map
+    in_distortion = False
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if stripped == "=== TekMOS Distortion Map Analysis ===":
+            in_distortion = True
+            continue
+        if in_distortion and "pixels" in stripped and not stripped.startswith("Total"):
+            m = re.match(
+                r"(.+?)\s+RGB\([^)]+\)\s*:\s*(\d+)\s+pixels\s+\(\s*([\d.]+)%\)",
+                stripped,
+            )
+            if m:
+                cat = m.group(1).strip()
+                result["distortions"][cat] = {
+                    "pixels": int(m.group(2)),
+                    "percent": float(m.group(3)),
+                }
+
+    return result
+
+
+async def save_pdf_element(pdf_el) -> str:
+    """Save a PDF element to a temp file and return the path."""
+    suffix = ".pdf"
+    tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+    tmp.close()
+    try:
+        if getattr(pdf_el, "content", None) is not None:
+            Path(tmp.name).write_bytes(pdf_el.content)
+        elif getattr(pdf_el, "path", None):
+            Path(tmp.name).write_bytes(Path(pdf_el.path).read_bytes())
+        else:
+            raise RuntimeError("Uploaded PDF has no accessible content or path.")
+    except Exception as e:
+        os.unlink(tmp.name)
+        raise RuntimeError(f"Failed to save uploaded PDF: {e}")
+    return tmp.name
+
+
+async def _handle_single_pdf(pdf_el):
+    """Handle a single PDF upload with analysis."""
+    tmp_path = await save_pdf_element(pdf_el)
+    filename = getattr(pdf_el, "name", "uploaded.pdf")
+
+    status = cl.Message(
+        content=f"📄 Analyzing **{filename}**… running TekMOS OCR (pages 1-6)",
+        author="TekMOS Analyzer",
+    )
+    await status.send()
+
+    try:
+        stdout = await run_tekmos_analyzer(tmp_path)
+        await status.remove()
+
+        llm_config = load_llm_config()
+        client = AsyncOpenAI(
+            base_url=llm_config["base_url"], api_key=llm_config["api_key"]
+        )
+        model_name = llm_config["model"]
+
+        llm_response = await client.chat.completions.create(
+            model=model_name,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a video quality analyst. "
+                        "Explain TekMOS results in plain, human-friendly language. "
+                        "Do not use functions or tool calls."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "Here are the TekMOS analysis results from an Aurora video report:\n\n"
+                        f"{stdout}\n\n"
+                        "Please analyze these results and explain:\n"
+                        "1. What the TekMOS score tells us about the video quality.\n"
+                        "2. What each distortion type means in plain language.\n"
+                        "3. The overall severity and likely causes.\n"
+                        "4. Any practical recommendations.\n\n"
+                        "Keep it concise and easy to understand."
+                    ),
+                },
+            ],
+            stream=False,
+        )
+
+        llm_text = llm_response.choices[0].message.content or stdout
+        await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+    except Exception as e:
+        await status.remove()
+        await cl.Message(
+            content=f"❌ TekMOS analysis for **{filename}** failed: {e}",
+            author="TekMOS Analyzer",
+        ).send()
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+async def _handle_dual_pdf(pdf_els):
+    """Handle two PDF uploads with comparison analysis."""
+    names = [getattr(el, "name", f"uploaded_{i}.pdf") for i, el in enumerate(pdf_els)]
+    tmp_paths = []
+
+    status = cl.Message(
+        content=f"📄 Received 2 PDFs. Analyzing file 1/2: **{names[0]}**",
+        author="TekMOS Analyzer",
+    )
+    await status.send()
+
+    try:
+        # Save both PDFs
+        for el in pdf_els:
+            tmp_paths.append(await save_pdf_element(el))
+
+        # Process file 1
+        stdout1 = await run_tekmos_analyzer(tmp_paths[0])
+        status.content = f"📄 Analyzing file 2/2: **{names[1]}**"
+        await status.update()
+
+        # Process file 2
+        stdout2 = await run_tekmos_analyzer(tmp_paths[1])
+        await status.remove()
+
+        # Parse both results
+        data1 = parse_tekmos_output(stdout1, names[0])
+        data2 = parse_tekmos_output(stdout2, names[1])
+
+        # Build structured comparison text for the LLM
+        def _format_file(data):
+            text = (
+                f"  File: {data['name']}\n"
+                f"  Average score: {data['score_avg']}\n"
+                f"  Minimum score: {data['score_min']}\n"
+                f"  Maximum score: {data['score_max']}\n"
+                f"  Distortions:\n"
+            )
+            for cat, info in data["distortions"].items():
+                text += f"    - {cat}: {info['pixels']} px ({info['percent']}%)\n"
+            return text
+
+        formatted = (
+            f"**File 1**\n{_format_file(data1)}\n**File 2**\n{_format_file(data2)}"
+        )
+
+        llm_config = load_llm_config()
+        client = AsyncOpenAI(
+            base_url=llm_config["base_url"], api_key=llm_config["api_key"]
+        )
+        model_name = llm_config["model"]
+
+        llm_response = await client.chat.completions.create(
+            model=model_name,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a video quality analyst specializing in "
+                        "comparative TekMOS reports. Explain differences "
+                        "between multiple video quality assessments in plain "
+                        "language. Do not use functions or tool calls."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "Compare the following TekMOS analysis results from "
+                        "2 Aurora video reports:\n\n"
+                        f"{formatted}\n\n"
+                        "Please provide:\n"
+                        "1. A score comparison summary (which file has "
+                        "better/worse quality)\n"
+                        "2. Key differences in distortion profiles\n"
+                        "3. Which video has worse quality and why\n"
+                        "4. Practical recommendations for the "
+                        "worse-performing file(s)\n\n"
+                        "Keep it concise and easy to understand."
+                    ),
+                },
+            ],
+            stream=False,
+        )
+
+        llm_text = llm_response.choices[0].message.content or stdout1
+        await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+    except Exception as e:
+        await status.remove()
+        await cl.Message(
+            content=f"❌ TekMOS comparison analysis failed: {e}",
+            author="TekMOS Analyzer",
+        ).send()
+    finally:
+        for p in tmp_paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
 # Temporary user store
 users = {
     "admin": {"password": "admin", "role": "admin", "name": "Administrator"},
@@ -104,82 +330,22 @@ async def main(message: cl.Message):
             el for el in (message.elements or [])
             if getattr(el, "name", "").lower().endswith(".pdf")
         ]
+
         if pdf_elements:
-            pdf_el = pdf_elements[0]
-            suffix = ".pdf"
-            tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
-            tmp.close()
-            try:
-                if getattr(pdf_el, "content", None) is not None:
-                    Path(tmp.name).write_bytes(pdf_el.content)
-                elif getattr(pdf_el, "path", None):
-                    Path(tmp.name).write_bytes(Path(pdf_el.path).read_bytes())
-                else:
-                    raise RuntimeError("Uploaded PDF has no accessible content or path.")
-            except Exception as e:
-                os.unlink(tmp.name)
-                raise RuntimeError(f"Failed to save uploaded PDF: {e}")
-
-            status = cl.Message(
-                content="⏳ Analyzing PDF… running TekMOS OCR (pages 1–6)",
-                author="TekMOS Analyzer",
-            )
-            await status.send()
-
-            try:
-                stdout = await run_tekmos_analyzer(tmp.name)
-                await status.remove()
-
-                llm_config = load_llm_config()
-                client = AsyncOpenAI(
-                    base_url=llm_config["base_url"], api_key=llm_config["api_key"]
-                )
-                model_name = llm_config["model"]
-
-                llm_response = await client.chat.completions.create(
-                    model=model_name,
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": (
-                                "You are a video quality analyst. "
-                                "Explain TekMOS results in plain, human-friendly language. "
-                                "Do not use functions or tool calls."
-                            ),
-                        },
-                        {
-                            "role": "user",
-                            "content": (
-                                "Here are the TekMOS analysis results from an Aurora video report:\n\n"
-                                f"{stdout}\n\n"
-                                "Please analyze these results and explain:\n"
-                                "1. What the TekMOS score tells us about the video quality.\n"
-                                "2. What each distortion type means in plain language.\n"
-                                "3. The overall severity and likely causes.\n"
-                                "4. Any practical recommendations.\n\n"
-                                "Keep it concise and easy to understand."
-                            ),
-                        },
-                    ],
-                    stream=False,
-                )
-
-                llm_text = llm_response.choices[0].message.content or stdout
+            if len(pdf_elements) > 2:
                 await cl.Message(
-                    content=llm_text,
+                    content=(
+                        "⚠️ Please upload a maximum of **two** PDF files. "
+                        f"You uploaded {len(pdf_elements)}."
+                    ),
                     author="TekMOS Analyzer",
                 ).send()
-            except Exception as e:
-                await status.remove()
-                await cl.Message(
-                    content=f"❌ TekMOS analysis failed: {e}",
-                    author="TekMOS Analyzer",
-                ).send()
-            finally:
-                try:
-                    os.unlink(tmp.name)
-                except OSError:
-                    pass
+                return
+
+            if len(pdf_elements) == 1:
+                await _handle_single_pdf(pdf_elements[0])
+            else:
+                await _handle_dual_pdf(pdf_elements)
             return
         # ---- End TekMOS PDF upload handling ----
 

@@ -301,11 +301,11 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
         return 0, 0, 0, 0
 
     lx1 = min(b[0] for b in legend_boxes)
-    lx2 = max(b[2] for b in legend_boxes)
+    _lx2 = max(b[2] for b in legend_boxes)
     ly1 = min(b[1] for b in legend_boxes)
     ly2 = max(b[3] for b in legend_boxes)
 
-    # Y-axis ticks: single digits 0–5 at small x, but only those vertically
+    # Y-axis ticks: single digits 0-5 at small x, but only those vertically
     # aligned with the TekMOS legend (other charts above may have ticks too).
     yaxis_tick_boxes = [
         b for t, b in zip(texts, boxes)
@@ -316,11 +316,11 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
     if yaxis_tick_boxes:
         yax_x2 = max(b[2] for b in yaxis_tick_boxes)
         yax_y1 = min(b[1] for b in yaxis_tick_boxes)
-        yax_y2 = max(b[3] for b in yaxis_tick_boxes)
+        _yax_y2 = max(b[3] for b in yaxis_tick_boxes)
     else:
         yax_x2 = int(lx1 * 0.1)
         yax_y1 = ly1
-        yax_y2 = ly2
+        _yax_y2 = ly2
 
     x1 = max(0, yax_x2 - 10 + x_offset)
     y1 = max(0, min(ly1, yax_y1) - 5 + y_offset)
