@@ -1,0 +1,7 @@
+/* Aurora UI — hide branding elements */
+
+img.logo,
+header img[alt='logo'],
+[class*='logo'] {
+  display: none !important;
+}
