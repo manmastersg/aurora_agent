@@ -47,6 +47,8 @@ async def _stream_llm_response(
         extra_body={"enable_thinking": enable_thinking},
     )
     async for chunk in stream:
+        if not chunk.choices:
+            continue
         delta = chunk.choices[0].delta
         if delta.content:
             full_content += delta.content
