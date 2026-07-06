@@ -228,7 +228,9 @@ async def _handle_single_pdf(pdf_el):
 
     try:
         stdout = await run_tekmos_analyzer(tmp_path, status)
-        await status.remove()
+        # Keep the status visible — update to completion message
+        status.content = "✅ Analysis complete"
+        await status.update()
 
         llm_config = load_llm_config()
         client = AsyncOpenAI(
@@ -335,7 +337,9 @@ async def _handle_dual_pdf(pdf_els):
 
         # Process file 2 with live progress
         stdout2 = await run_tekmos_analyzer(tmp_paths[1], status)
-        await status.remove()
+        # Keep the status visible — update to completion message
+        status.content = "✅ Comparison analysis complete"
+        await status.update()
 
         # Parse both results
         data1 = parse_tekmos_output(stdout1, names[0])

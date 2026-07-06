@@ -123,7 +123,7 @@ def rasterize_pages(pdf_path: str, start_page: int, end_page: int) -> str:
         str(end_page),
         "-png",
         "-r",
-        "200",
+        "150",
         pdf_path,
         os.path.join(out_dir, "page"),
     ]
