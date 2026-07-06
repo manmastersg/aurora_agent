@@ -13,6 +13,13 @@ from openai import AsyncOpenAI
 import chainlit as cl
 
 
+def format_file_size(size_bytes: int) -> str:
+    """Format a file size in bytes into a human-readable string."""
+    if size_bytes > 1024 * 1024:
+        return f"{size_bytes / 1024 / 1024:.1f} MB"
+    return f"{size_bytes / 1024:.1f} KB"
+
+
 # Load LLM Configuration from llm_settings.json
 # Note: This is called fresh each time to pick up any settings changes
 def load_llm_config():
@@ -120,6 +127,14 @@ async def _handle_single_pdf(pdf_el):
     """Handle a single PDF upload with analysis."""
     tmp_path = await save_pdf_element(pdf_el)
     filename = getattr(pdf_el, "name", "uploaded.pdf")
+    status = None
+
+    # Upload confirmation — tells user the file arrived before processing starts
+    file_size = os.path.getsize(tmp_path)
+    await cl.Message(
+        content=f"📎 **{filename}** ({format_file_size(file_size)}) — upload complete. Starting analysis...",
+        author="TekMOS Analyzer",
+    ).send()
 
     status = cl.Message(
         content=f"📄 Analyzing **{filename}**… running TekMOS OCR (pages 1-6)",
@@ -177,7 +192,8 @@ async def _handle_single_pdf(pdf_el):
         history.append({"role": "assistant", "content": llm_text})
         cl.user_session.set("history", history)
     except Exception as e:
-        await status.remove()
+        if status:
+            await status.remove()
         await cl.Message(
             content=f"❌ TekMOS analysis for **{filename}** failed: {e}",
             author="TekMOS Analyzer",
@@ -193,17 +209,28 @@ async def _handle_dual_pdf(pdf_els):
     """Handle two PDF uploads with comparison analysis."""
     names = [getattr(el, "name", f"uploaded_{i}.pdf") for i, el in enumerate(pdf_els)]
     tmp_paths = []
-
-    status = cl.Message(
-        content=f"📄 Received 2 PDFs. Analyzing file 1/2: **{names[0]}**",
-        author="TekMOS Analyzer",
-    )
-    await status.send()
+    status = None
 
     try:
-        # Save both PDFs
+        # Save both PDFs first (silent — no status yet)
         for el in pdf_els:
             tmp_paths.append(await save_pdf_element(el))
+
+        # Upload confirmation — tells user both files arrived before processing starts
+        sizes = ", ".join(
+            f"**{n}** ({format_file_size(os.path.getsize(p))})"
+            for n, p in zip(names, tmp_paths)
+        )
+        await cl.Message(
+            content=f"📎 Received 2 files: {sizes} — uploads complete. Starting comparison...",
+            author="TekMOS Analyzer",
+        ).send()
+
+        status = cl.Message(
+            content=f"📄 Analyzing file 1/2: **{names[0]}**",
+            author="TekMOS Analyzer",
+        )
+        await status.send()
 
         # Process file 1
         stdout1 = await run_tekmos_analyzer(tmp_paths[0])
@@ -285,7 +312,8 @@ async def _handle_dual_pdf(pdf_els):
         history.append({"role": "assistant", "content": llm_text})
         cl.user_session.set("history", history)
     except Exception as e:
-        await status.remove()
+        if status:
+            await status.remove()
         await cl.Message(
             content=f"❌ TekMOS comparison analysis failed: {e}",
             author="TekMOS Analyzer",

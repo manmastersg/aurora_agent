@@ -2,18 +2,26 @@
 
 ## Goal
 
-Replace the single static "Analyzing PDF…" status with a live, in-place-updating message that reflects the real processing stages of `tekmos_analyzer.py`.
+Give the user **real-time visibility** into every stage of the PDF upload → analysis pipeline:
+
+1. 📎 **Upload confirmation** — show filename + size so user knows the file arrived
+2. 🖼️ **Processing milestones** — live-updating status as pages are rasterized, OCR'd, and analyzed
+3. ✅ **Completion summary** — total time, pages scanned, and what was found
+
+Eliminate the "is it stuck or is it working?" uncertainty entirely.
 
 ## Current Behavior
 
-- User uploads a PDF
+- User uploads a PDF via the message box attachment
 - One status message appears: **"⏳ Analyzing PDF… running TekMOS OCR (pages 1–6)"**
+- No upload confirmation is shown — user doesn't know if the file arrived
 - The message is frozen for the entire 1–3 minute PaddleOCR run
 - Final result appears once processing completes
 
 ## Root Cause
 
-`run_tekmos_analyzer()` uses `subprocess.run(..., capture_output=True)`, which buffers all stdout and returns it only after the child process exits. No intermediate progress is visible to Chainlit.
+1. **No upload phase message** — `save_pdf_element()` runs silently; the first visible message is the analysis status
+2. **`run_tekmos_analyzer()` uses `subprocess.run(..., capture_output=True)`**, which buffers all stdout and returns it only after the child process exits. No intermediate progress is visible to Chainlit.
 
 The script **already prints** meaningful milestone lines, but they are currently swallowed by the buffered subprocess call.
 
@@ -32,7 +40,43 @@ The script **already prints** meaningful milestone lines, but they are currently
 === TekMOS Distortion Map Analysis ===
 ```
 
-## Proposed Solution
+## Proposed Solution (Phase 1): Upload Confirmation
+
+Before any processing begins, send a **confirmation message** showing the filename and file size so the user knows the upload succeeded. This runs between `save_pdf_element()` and `run_tekmos_analyzer()`.
+
+**File helper:**
+
+```python
+def format_file_size(size_bytes: int) -> str:
+    if size_bytes > 1024 * 1024:
+        return f"{size_bytes / 1024 / 1024:.1f} MB"
+    return f"{size_bytes / 1024:.1f} KB"
+```
+
+**In `_handle_single_pdf()`**, after saving the PDF and before the status message:
+
+```python
+file_size = os.path.getsize(tmp_path)
+await cl.Message(
+    content=f"📎 **{filename}** ({format_file_size(file_size)}) — upload complete. Starting analysis...",
+    author="TekMOS Analyzer",
+).send()
+```
+
+**In `_handle_dual_pdf()`**, after both files are saved:
+
+```python
+sizes = ", ".join(
+    f"**{n}** ({format_file_size(os.path.getsize(p))})"
+    for n, p in zip(names, tmp_paths)
+)
+await cl.Message(
+    content=f"📎 Received 2 files: {sizes} — uploads complete. Starting comparison...",
+    author="TekMOS Analyzer",
+).send()
+```
+
+## Proposed Solution (Phase 2): Streaming Progress
 
 Refactor the analyzer invocation to **stream stdout line-by-line** using `asyncio.create_subprocess_exec()`, then map each milestone to a friendly status message updated in-place via `cl.Message.update()`.
 
@@ -184,17 +228,58 @@ except Exception as e:
     ).send()
 ```
 
+## Implementation Order
+
+### Phase 1 — Upload Confirmation (priority)
+
+| Step | File | What |
+|---|---|---|
+| 1 | `auth_test.py` | Add `format_file_size()` helper |
+| 2 | `auth_test.py` | Add upload-confirmation message in `_handle_single_pdf()` |
+| 3 | `auth_test.py` | Add upload-confirmation message in `_handle_dual_pdf()` |
+| 4 | — | Commit: `feat(ux): show upload confirmation with file size before analysis` |
+
+**Verification:** Upload a PDF → first message shows `📎 report.pdf (2.4 MB) — upload complete. Starting analysis...`, then the existing analysis flow continues as before.
+
+### Phase 2 — Streaming Progress (next)
+
+| Step | File | What |
+|---|---|---|
+| 5 | `auth_test.py` | Replace `run_tekmos_analyzer()` with `run_tekmos_analyzer_with_progress()` |
+| 6 | `auth_test.py` | Replace static status message with the progressive implementation |
+| 7 | — | Commit: `feat(ux): stream TekMOS analysis milestones as live status updates` |
+
+### Phase 3 — Completion Summary (optional, after both phases)
+
+| Step | File | What |
+|---|---|---|
+| 8 | `auth_test.py` | After LLM response, send a summary message: `✅ Finished in 38s • 32 pages • scanned page 3` |
+
 ## Files Touched
 
-- **`auth_test.py`** — refactor `run_tekmos_analyzer()` → `run_tekmos_analyzer_with_progress()`, update PDF upload handler
+- **`auth_test.py`** — all changes (both phases)
 - **`tekmos_analyzer.py`** — no changes required
 
 ## Risks and Notes
 
 1. **Stdout buffering in PaddleOCR** — If PaddleOCR buffers heavily, milestone lines may arrive in bursts rather than one-by-one. Worst case: status updates at start and end only. Still better than a single frozen message.
 2. **`cl.Message.update()` API** — Confirmed in `chainlit/message.py`: it serializes the current object state. Setting `status.content` then calling `await status.update()` should refresh the message in-place.
-3. **Stderr handling** — PaddleOCR warnings are captured and surfaced only on failure (unchanged behavior).
+3. **Upload confirmation is lightweight** — Phase 1 adds zero latency (<1 ms for `os.path.getsize`), so there's no downside to implementing it immediately.
+4. **Stderr handling** — PaddleOCR warnings are captured and surfaced only on failure (unchanged behavior).
+5. **File size is server-side** — Chainlit uploads complete before `on_message` fires, so `os.path.getsize(tmp_path)` reflects the full downloaded file. This is the definitive answer to "is the upload done?"
 
 ## Future Consideration
 
-This plan is staged for future implementation. No code changes have been made.
+Once both phases are implemented, the UX flow becomes:
+
+```
+📎 report.pdf (2.4 MB) — upload complete        ← Phase 1
+📄 Loaded PDF (32 pages)                         ← Phase 2
+🖼️ Converting pages to images...                 ← Phase 2
+🔍 Running OCR (1-3 min, please wait)...         ← Phase 2
+✅ OCR done, analyzing charts...                 ← Phase 2
+📊 TekMOS chart located on page 3                ← Phase 2
+🧠 LLM analysis... (via existing flow)
+📊 TekMOS Distortion Map Analysis                ← existing
+✅ Finished in 38s • 32 pages • 1 analyzed       ← Phase 3
+```
