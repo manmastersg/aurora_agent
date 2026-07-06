@@ -386,22 +386,25 @@ def crop_chart_area(
 
 
 def classify_pixels(crop: np.ndarray, legend: dict[str, np.ndarray]) -> Counter:
-    """
-    Classify chart pixels to nearest legend color.
+    """Classify chart pixels to nearest legend color.
+
     Background (near-white, near-black, mid-gray) is excluded unless the
     pixel is very close to a legend color (e.g. light-gray Unscored frames).
+
+    Uses fully vectorized numpy operations for speed.
     """
     pixels = crop.reshape(-1, crop.shape[2])
     if pixels.shape[1] == 4:
         pixels = pixels[:, :3]
 
-    # Distance to nearest legend color for every pixel
-    dists = np.full((len(pixels), len(legend)), 1e9, dtype=np.float32)
-    for j, (name, color) in enumerate(legend.items()):
-        dists[:, j] = np.linalg.norm(pixels.astype(np.float32) - color, axis=1)
+    names = list(legend.keys())
+    colors = np.array([legend[n] for n in names], dtype=np.float32)  # (K, 3)
+
+    # Vectorized distance to nearest legend color for every pixel
+    diff = pixels[:, np.newaxis, :].astype(np.float32) - colors  # (N, K, 3)
+    dists = np.linalg.norm(diff, axis=2)  # (N, K)
     min_dist = dists.min(axis=1)
     best_idx = dists.argmin(axis=1)
-    names = list(legend.keys())
 
     means = np.mean(pixels, axis=1)
     stds = np.std(pixels, axis=1)
@@ -413,13 +416,12 @@ def classify_pixels(crop: np.ndarray, legend: dict[str, np.ndarray]) -> Counter:
     )
     bg_mask &= min_dist > 20.0
 
-    counts = Counter()
+    # Vectorized classification: only valid (non-bg, close enough) pixels
     min_dist_threshold = 60
-    for i in range(len(pixels)):
-        if not bg_mask[i] and min_dist[i] < min_dist_threshold:
-            counts[names[best_idx[i]]] += 1
-
-    return counts
+    valid = (~bg_mask) & (min_dist < min_dist_threshold)
+    valid_labels = best_idx[valid]
+    labels, counts_arr = np.unique(valid_labels, return_counts=True)
+    return Counter({names[int(l)]: int(c) for l, c in zip(labels, counts_arr)})
 
 
 def print_results(counts: Counter, legend: dict[str, np.ndarray]) -> None:
@@ -548,16 +550,21 @@ def main() -> int:
     legend = get_legend_colors()
     print(f"[+] Legend colors: {list(legend.keys())}")
 
-    # 4. Crop chart data region and classify pixels
+    # 5. Crop chart data region
+    print("[+] Cropping chart data region…")
     crop = crop_chart_area(img_path, legend, args.x_offset, args.y_offset)
     if args.debug_chart:
         debug_path = Path(args.debug_chart)
         debug_path.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(crop).save(str(debug_path))
         print(f"[+] Saved cropped chart to: {debug_path}")
+
+    # 6. Classify pixels
+    print("[+] Classifying distortion pixels…")
     counts = classify_pixels(crop, legend)
 
-    # 5. Report
+    # 7. Report
+    print("[+] Distortion analysis complete")
     print_results(counts, legend)
     return 0
 

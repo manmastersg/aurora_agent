@@ -80,10 +80,16 @@ async def run_tekmos_analyzer(pdf_path: str, status: cl.Message) -> str:
             status.content = "📊 TekMOS chart located"
         elif "Legend colors" in line:
             status.content = "🎨 Distortion palette loaded"
+        elif "Cropping chart" in line:
+            status.content = "✂️ Cropping chart data region…"
+        elif "Classifying distortion" in line:
+            status.content = "📊 Classifying distortion pixels…"
+        elif "Distortion analysis complete" in line:
+            status.content = "✅ Distortion analysis complete"
         elif "=== TekMOS Score Chart ===" in line:
             status.content = "📈 Reading TekMOS score chart…"
         elif "=== TekMOS Distortion Map Analysis ===" in line:
-            status.content = "📊 Classifying distortion pixels…"
+            status.content = "📊 Distortion map results ready"
         elif line.startswith("[+]"):
             status.content = f"⚙️ {line[4:].strip()}"
         else:

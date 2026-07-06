@@ -103,9 +103,12 @@ This avoids removing and re-sending messages.
 | _(no output for 30 s)_                   | ⏳ Still processing OCR…                 |
 | `[+] OCR complete`                       | ✅ OCR done, analyzing charts…           |
 | `[+] TekMOS chart page: ...`             | 📊 TekMOS chart located                  |
-| `[+] Legend colors: ...`                 | 🎨 Distortion palette loaded             |
 | `=== TekMOS Score Chart ===`             | 📈 Reading TekMOS score chart…           |
-| `=== TekMOS Distortion Map Analysis ===` | 📊 Classifying distortion pixels…        |
+| `[+] Legend colors: ...`                 | 🎨 Distortion palette loaded             |
+| `[+] Cropping chart data region…`        | ✂️ Cropping chart data region…           |
+| `[+] Classifying distortion pixels…`     | 📊 Classifying distortion pixels…        |
+| `[+] Distortion analysis complete`       | ✅ Distortion analysis complete          |
+| `=== TekMOS Distortion Map Analysis ===` | 📊 Distortion map results ready          |
 | default `[+] ...`                        | ⚙️ Processing…                           |
 
 ## Implementation Sketch
