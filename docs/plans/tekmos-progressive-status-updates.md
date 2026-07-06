@@ -93,20 +93,20 @@ This avoids removing and re-sending messages.
 
 ## Proposed Progressive Flow
 
-| Script stdout (milestone) | Chat status message |
-|---|---|
-| `[+] PDF has X page(s)` | 📄 Loaded PDF (X pages) |
-| `[!] PDF exceeds --max-pages` | ⚠️ Large PDF — limiting to first 6 pages |
-| `[+] Rasterizing pages X-X` | 🖼️ Converting pages to images… |
-| `[+] Generated X page image(s)` | 📸 Images ready |
-| `[+] Running PaddleOCR on ...` | 🔍 Running OCR (1–3 min, please wait)… |
-| *(no output for 30 s)* | ⏳ Still processing OCR… |
-| `[+] OCR complete` | ✅ OCR done, analyzing charts… |
-| `[+] TekMOS chart page: ...` | 📊 TekMOS chart located |
-| `[+] Legend colors: ...` | 🎨 Distortion palette loaded |
-| `=== TekMOS Score Chart ===` | 📈 Reading TekMOS score chart… |
-| `=== TekMOS Distortion Map Analysis ===` | 📊 Classifying distortion pixels… |
-| default `[+] ...` | ⚙️ Processing… |
+| Script stdout (milestone)                | Chat status message                      |
+| ---------------------------------------- | ---------------------------------------- |
+| `[+] PDF has X page(s)`                  | 📄 Loaded PDF (X pages)                  |
+| `[!] PDF exceeds --max-pages`            | ⚠️ Large PDF — limiting to first 6 pages |
+| `[+] Rasterizing pages X-X`              | 🖼️ Converting pages to images…           |
+| `[+] Generated X page image(s)`          | 📸 Images ready                          |
+| `[+] Running PaddleOCR on ...`           | 🔍 Running OCR (1–3 min, please wait)…   |
+| _(no output for 30 s)_                   | ⏳ Still processing OCR…                 |
+| `[+] OCR complete`                       | ✅ OCR done, analyzing charts…           |
+| `[+] TekMOS chart page: ...`             | 📊 TekMOS chart located                  |
+| `[+] Legend colors: ...`                 | 🎨 Distortion palette loaded             |
+| `=== TekMOS Score Chart ===`             | 📈 Reading TekMOS score chart…           |
+| `=== TekMOS Distortion Map Analysis ===` | 📊 Classifying distortion pixels…        |
+| default `[+] ...`                        | ⚙️ Processing…                           |
 
 ## Implementation Sketch
 
@@ -232,28 +232,28 @@ except Exception as e:
 
 ### Phase 1 — Upload Confirmation (priority)
 
-| Step | File | What |
-|---|---|---|
-| 1 | `auth_test.py` | Add `format_file_size()` helper |
-| 2 | `auth_test.py` | Add upload-confirmation message in `_handle_single_pdf()` |
-| 3 | `auth_test.py` | Add upload-confirmation message in `_handle_dual_pdf()` |
-| 4 | — | Commit: `feat(ux): show upload confirmation with file size before analysis` |
+| Step | File           | What                                                                        |
+| ---- | -------------- | --------------------------------------------------------------------------- |
+| 1    | `auth_test.py` | Add `format_file_size()` helper                                             |
+| 2    | `auth_test.py` | Add upload-confirmation message in `_handle_single_pdf()`                   |
+| 3    | `auth_test.py` | Add upload-confirmation message in `_handle_dual_pdf()`                     |
+| 4    | —              | Commit: `feat(ux): show upload confirmation with file size before analysis` |
 
 **Verification:** Upload a PDF → first message shows `📎 report.pdf (2.4 MB) — upload complete. Starting analysis...`, then the existing analysis flow continues as before.
 
 ### Phase 2 — Streaming Progress (next)
 
-| Step | File | What |
-|---|---|---|
-| 5 | `auth_test.py` | Replace `run_tekmos_analyzer()` with `run_tekmos_analyzer_with_progress()` |
-| 6 | `auth_test.py` | Replace static status message with the progressive implementation |
-| 7 | — | Commit: `feat(ux): stream TekMOS analysis milestones as live status updates` |
+| Step | File           | What                                                                         |
+| ---- | -------------- | ---------------------------------------------------------------------------- |
+| 5    | `auth_test.py` | Replace `run_tekmos_analyzer()` with `run_tekmos_analyzer_with_progress()`   |
+| 6    | `auth_test.py` | Replace static status message with the progressive implementation            |
+| 7    | —              | Commit: `feat(ux): stream TekMOS analysis milestones as live status updates` |
 
 ### Phase 3 — Completion Summary (optional, after both phases)
 
-| Step | File | What |
-|---|---|---|
-| 8 | `auth_test.py` | After LLM response, send a summary message: `✅ Finished in 38s • 32 pages • scanned page 3` |
+| Step | File           | What                                                                                         |
+| ---- | -------------- | -------------------------------------------------------------------------------------------- |
+| 8    | `auth_test.py` | After LLM response, send a summary message: `✅ Finished in 38s • 32 pages • scanned page 3` |
 
 ## Files Touched
 

@@ -185,10 +185,12 @@ async def _handle_single_pdf(pdf_el):
 
         # Preserve conversation context for follow-up questions
         history = cl.user_session.get("history")
-        history.append({
-            "role": "user",
-            "content": f"Analyze this TekMOS report:\n{stdout}",
-        })
+        history.append(
+            {
+                "role": "user",
+                "content": f"Analyze this TekMOS report:\n{stdout}",
+            }
+        )
         history.append({"role": "assistant", "content": llm_text})
         cl.user_session.set("history", history)
     except Exception as e:
@@ -305,10 +307,12 @@ async def _handle_dual_pdf(pdf_els):
 
         # Preserve conversation context for follow-up questions
         history = cl.user_session.get("history")
-        history.append({
-            "role": "user",
-            "content": f"Compare these 2 TekMOS reports:\n{formatted}",
-        })
+        history.append(
+            {
+                "role": "user",
+                "content": f"Compare these 2 TekMOS reports:\n{formatted}",
+            }
+        )
         history.append({"role": "assistant", "content": llm_text})
         cl.user_session.set("history", history)
     except Exception as e:
@@ -373,7 +377,8 @@ async def main(message: cl.Message):
     try:
         # ---- TekMOS PDF upload handling ----
         pdf_elements = [
-            el for el in (message.elements or [])
+            el
+            for el in (message.elements or [])
             if getattr(el, "name", "").lower().endswith(".pdf")
         ]
 
