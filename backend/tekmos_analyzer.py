@@ -80,9 +80,7 @@ def sample_legend_colors(img_path: str) -> dict[str, np.ndarray]:
         if pixels.shape[1] == 4:
             pixels = pixels[:, :3]
 
-        mask = (
-            (np.mean(pixels, axis=1) > 30) & (np.mean(pixels, axis=1) < 240)
-        )
+        mask = (np.mean(pixels, axis=1) > 30) & (np.mean(pixels, axis=1) < 240)
         fg = pixels[mask]
         if len(fg) == 0:
             continue
@@ -95,6 +93,7 @@ def sample_legend_colors(img_path: str) -> dict[str, np.ndarray]:
         print("[!] Legend sampling returned <3 colors; using hard-coded fallback.")
         return dict(HARD_CODED_LEGEND)
     return colors
+
 
 # OCR text cues to locate the TekMOS distortion map page
 TEKMOS_CUES = [
@@ -118,10 +117,13 @@ def rasterize_pages(pdf_path: str, start_page: int, end_page: int) -> str:
     out_dir = tempfile.mkdtemp(prefix="tekmos_pages_")
     cmd = [
         "pdftoppm",
-        "-f", str(start_page),
-        "-l", str(end_page),
+        "-f",
+        str(start_page),
+        "-l",
+        str(end_page),
         "-png",
-        "-r", "200",
+        "-r",
+        "200",
         pdf_path,
         os.path.join(out_dir, "page"),
     ]
@@ -145,13 +147,40 @@ def get_pdf_page_count(pdf_path: str) -> int:
     return len(reader.pages)
 
 
-def extract_page_range(pdf_path: str, start_page: int, end_page: int) -> str:
+def find_tekmos_page_by_text(pdf_path: str) -> int | None:
     """
-    Extract pages [start_page, end_page] (1-indexed, inclusive) to a temp PDF.
-    Returns path to the new PDF.
+    Search each page's embedded text for TekMOS cues and return the
+    1-indexed page number, or None if no page matches.
+    This avoids running PaddleOCR on every page of text-based PDFs.
     """
     if PdfReader is None:
-        sys.exit("pypdf is required for page-range extraction. Install with: pip install pypdf")
+        print("[!] pypdf not available; skipping text-based page search.")
+        return None
+
+    reader = PdfReader(pdf_path)
+    for i, page in enumerate(reader.pages, start=1):
+        text = page.extract_text() or ""
+        text_lower = text.lower()
+        score = sum(1 for cue in TEKMOS_CUES if cue.lower() in text_lower)
+        if score >= 2:
+            print(f"[+] Text search: page {i} matches TekMOS cues (score={score})")
+            return i
+
+    for i, page in enumerate(reader.pages, start=1):
+        text = page.extract_text() or ""
+        if "tekmos score" in text.lower():
+            print(f"[+] Text search: page {i} matches 'TekMOS Score'")
+            return i
+
+    print("[!] Text search: no page matched TekMOS cues.")
+    return None
+
+
+def extract_page_range(pdf_path: str, start_page: int, end_page: int) -> str:
+    if PdfReader is None:
+        sys.exit(
+            "pypdf is required for page-range extraction. Install with: pip install pypdf"
+        )
 
     reader = PdfReader(pdf_path)
     total = len(reader.pages)
@@ -269,7 +298,9 @@ def extract_tekmos_metrics(json_path: str) -> dict[str, str] | None:
     return None
 
 
-def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: int = 0, y_offset: int = 0) -> tuple[int, int, int, int]:
+def find_chart_bounds(
+    img_path: str, legend: dict[str, np.ndarray], x_offset: int = 0, y_offset: int = 0
+) -> tuple[int, int, int, int]:
     """
     Detect the chart data region from OCR text positions.
 
@@ -277,8 +308,10 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
     to compute tight crop bounds that exclude the legend strip on the right
     and non-chart text outside the vertical score range.
     """
-    json_path = Path(img_path).with_suffix(".json").with_name(
-        Path(img_path).stem.replace("_ocr_res_img", "_res") + ".json"
+    json_path = (
+        Path(img_path)
+        .with_suffix(".json")
+        .with_name(Path(img_path).stem.replace("_ocr_res_img", "_res") + ".json")
     )
     # PaddleOCR names: <stem>_ocr_res_img.png -> <stem>_res.json
     # The stem may include the full filename. Try direct mapping first.
@@ -295,7 +328,13 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
     texts = data.get("rec_texts", [])
     boxes = data.get("rec_boxes", [])
 
-    legend_labels = {"Distortion Map", "Noise", "Tiling artifacts", "Blurriness", "Unscored frames"}
+    legend_labels = {
+        "Distortion Map",
+        "Noise",
+        "Tiling artifacts",
+        "Blurriness",
+        "Unscored frames",
+    }
     legend_boxes = [b for t, b in zip(texts, boxes) if t in legend_labels]
     if not legend_boxes:
         return 0, 0, 0, 0
@@ -308,8 +347,11 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
     # Y-axis ticks: single digits 0-5 at small x, but only those vertically
     # aligned with the TekMOS legend (other charts above may have ticks too).
     yaxis_tick_boxes = [
-        b for t, b in zip(texts, boxes)
-        if t.isdigit() and int(t) in range(6) and b[0] < 100
+        b
+        for t, b in zip(texts, boxes)
+        if t.isdigit()
+        and int(t) in range(6)
+        and b[0] < 100
         and not (b[3] < ly1 - 150 or b[1] > ly2 + 150)
     ]
 
@@ -330,7 +372,9 @@ def find_chart_bounds(img_path: str, legend: dict[str, np.ndarray], x_offset: in
     return (x1, y1, x2, y2)
 
 
-def crop_chart_area(img_path: str, legend: dict[str, np.ndarray], x_offset: int = 0, y_offset: int = 0) -> np.ndarray:
+def crop_chart_area(
+    img_path: str, legend: dict[str, np.ndarray], x_offset: int = 0, y_offset: int = 0
+) -> np.ndarray:
     """Crop to the TekMOS chart data region, excluding the legend."""
     img = Image.open(img_path)
     arr = np.array(img)
@@ -364,8 +408,10 @@ def classify_pixels(crop: np.ndarray, legend: dict[str, np.ndarray]) -> Counter:
 
     # Background mask: near-white / near-black / mid-gray axis lines,
     # BUT only if the pixel is not very close to a known legend color.
-    bg_mask = ((means > 200) | (means < 25) | ((stds < 12) & (means > 80) & (means < 180)))
-    bg_mask &= (min_dist > 20.0)
+    bg_mask = (
+        (means > 200) | (means < 25) | ((stds < 12) & (means > 80) & (means < 180))
+    )
+    bg_mask &= min_dist > 20.0
 
     counts = Counter()
     min_dist_threshold = 60
@@ -387,7 +433,9 @@ def print_results(counts: Counter, legend: dict[str, np.ndarray]) -> None:
     for cls, cnt in counts.most_common():
         color = legend.get(cls, np.array([0, 0, 0]))
         color_str = f"RGB({color[0]},{color[1]},{color[2]})"
-        print(f"  {cls:<{max_len}}  {color_str:<20}: {cnt:>7} pixels  ({cnt/total*100:5.1f}%)")
+        print(
+            f"  {cls:<{max_len}}  {color_str:<20}: {cnt:>7} pixels  ({cnt / total * 100:5.1f}%)"
+        )
     print(f"  {'Total':<{max_len}}  {'':<20}: {total:>7} pixels  ({100.0:5.1f}%)")
 
 
@@ -451,11 +499,24 @@ def main() -> int:
     total_pages = get_pdf_page_count(str(pdf_path))
     print(f"[+] PDF has {total_pages} page(s)")
 
-    # Default to the first max_pages when no explicit range is requested
-    if args.start_page is None and total_pages > args.max_pages:
-        args.start_page = 1
-        args.end_page = args.max_pages
-        print(f"[!] PDF exceeds --max-pages ({args.max_pages}). Defaulting to pages {args.start_page}-{args.end_page}.")
+    # If no explicit page range, try text-based pre-check to avoid OCR on every page
+    if args.start_page is None:
+        tekmos_page = find_tekmos_page_by_text(str(pdf_path))
+        if tekmos_page is not None:
+            args.start_page = tekmos_page
+            args.end_page = tekmos_page
+            print(
+                f"[+] Optimized: only processing page {tekmos_page} (found by text search)"
+            )
+        elif total_pages > args.max_pages:
+            args.start_page = 1
+            args.end_page = args.max_pages
+            print(
+                f"[!] Text search failed and PDF exceeds --max-pages ({args.max_pages}). "
+                f"Defaulting to pages {args.start_page}-{args.end_page}."
+            )
+    if args.end_page is None:
+        args.end_page = args.start_page
 
     work_input = str(pdf_path)
     if args.start_page is not None and args.end_page is not None:
