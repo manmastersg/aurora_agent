@@ -34,12 +34,13 @@ def load_llm_config():
     return active_provider
 
 
-async def run_tekmos_analyzer(pdf_path: str) -> str:
-    """
-    Run tekmos_analyzer.py against a PDF and return its stdout.
+async def run_tekmos_analyzer(pdf_path: str, status: cl.Message) -> str:
+    """Run tekmos_analyzer.py with live streaming progress updates.
+
+    Streams stdout line-by-line and maps each milestone to an emoji status
+    message updated in-place via ``status.update()``.
     Raises RuntimeError on failure.
     """
-    loop = asyncio.get_event_loop()
     script = Path(__file__).parent / "tekmos_analyzer.py"
     cmd = [
         "python3",
@@ -48,18 +49,60 @@ async def run_tekmos_analyzer(pdf_path: str) -> str:
         "--max-pages",
         "6",
     ]
-    result = await loop.run_in_executor(
-        None,
-        lambda: subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        ),
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
-    if result.returncode != 0:
-        raise RuntimeError(f"PaddleOCR failed:\n{result.stderr[-2000:]}")
-    return result.stdout
+
+    stdout_lines = []
+    last_update = time.monotonic()
+
+    async for raw_line in proc.stdout:
+        line = raw_line.decode().rstrip()
+        stdout_lines.append(line)
+
+        if "PDF has " in line and "page(s)" in line:
+            status.content = f"📄 {line}"
+        elif "[!] PDF exceeds" in line:
+            status.content = "⚠️ Large PDF — limiting to first 6 pages"
+        elif "Rasterizing pages" in line:
+            status.content = "🖼️ Converting pages to images…"
+        elif "Generated " in line and "page image(s)" in line:
+            status.content = "📸 Images ready"
+        elif "Running PaddleOCR" in line:
+            status.content = "🔍 Running OCR (1–3 min, please wait)…"
+        elif "OCR complete" in line:
+            status.content = "✅ OCR done, analyzing charts…"
+        elif "TekMOS chart page" in line:
+            status.content = "📊 TekMOS chart located"
+        elif "Legend colors" in line:
+            status.content = "🎨 Distortion palette loaded"
+        elif "=== TekMOS Score Chart ===" in line:
+            status.content = "📈 Reading TekMOS score chart…"
+        elif "=== TekMOS Distortion Map Analysis ===" in line:
+            status.content = "📊 Classifying distortion pixels…"
+        elif line.startswith("[+]"):
+            status.content = f"⚙️ {line[4:].strip()}"
+        else:
+            continue
+
+        now = time.monotonic()
+        if "Running PaddleOCR" in status.content and (now - last_update) > 30:
+            status.content = "⏳ Still processing OCR…"
+        last_update = now
+
+        await status.update()
+
+    await proc.wait()
+    full_output = "\n".join(stdout_lines)
+
+    if proc.returncode != 0:
+        stderr = (await proc.stderr.read()).decode()
+        raise RuntimeError(f"PaddleOCR failed:\n{stderr[-2000:]}")
+
+    return full_output
 
 
 def parse_tekmos_output(stdout: str, filename: str) -> dict:
@@ -136,14 +179,11 @@ async def _handle_single_pdf(pdf_el):
         author="TekMOS Analyzer",
     ).send()
 
-    status = cl.Message(
-        content=f"📄 Analyzing **{filename}**… running TekMOS OCR (pages 1-6)",
-        author="TekMOS Analyzer",
-    )
+    status = cl.Message(content="⏳ Starting analysis…", author="TekMOS Analyzer")
     await status.send()
 
     try:
-        stdout = await run_tekmos_analyzer(tmp_path)
+        stdout = await run_tekmos_analyzer(tmp_path, status)
         await status.remove()
 
         llm_config = load_llm_config()
@@ -229,18 +269,18 @@ async def _handle_dual_pdf(pdf_els):
         ).send()
 
         status = cl.Message(
-            content=f"📄 Analyzing file 1/2: **{names[0]}**",
+            content="⏳ Starting file 1/2 analysis…",
             author="TekMOS Analyzer",
         )
         await status.send()
 
-        # Process file 1
-        stdout1 = await run_tekmos_analyzer(tmp_paths[0])
+        # Process file 1 with live progress
+        stdout1 = await run_tekmos_analyzer(tmp_paths[0], status)
         status.content = f"📄 Analyzing file 2/2: **{names[1]}**"
         await status.update()
 
-        # Process file 2
-        stdout2 = await run_tekmos_analyzer(tmp_paths[1])
+        # Process file 2 with live progress
+        stdout2 = await run_tekmos_analyzer(tmp_paths[1], status)
         await status.remove()
 
         # Parse both results

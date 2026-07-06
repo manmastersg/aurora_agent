@@ -245,9 +245,9 @@ except Exception as e:
 
 | Step | File           | What                                                                         |
 | ---- | -------------- | ---------------------------------------------------------------------------- |
-| 5    | `auth_test.py` | Replace `run_tekmos_analyzer()` with `run_tekmos_analyzer_with_progress()`   |
-| 6    | `auth_test.py` | Replace static status message with the progressive implementation            |
-| 7    | —              | Commit: `feat(ux): stream TekMOS analysis milestones as live status updates` |
+| 5    | `auth_test.py` | Replace `run_tekmos_analyzer()` with `run_tekmos_analyzer_with_progress()`   | ✅ |
+| 6    | `auth_test.py` | Replace static status message with the progressive implementation            | ✅ |
+| 7    | —              | Commit: `feat(ux): stream TekMOS analysis milestones as live status updates` | ✅ |
 
 ### Phase 3 — Completion Summary (optional, after both phases)
 
