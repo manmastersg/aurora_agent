@@ -167,6 +167,15 @@ async def _handle_single_pdf(pdf_el):
 
         llm_text = llm_response.choices[0].message.content or stdout
         await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+
+        # Preserve conversation context for follow-up questions
+        history = cl.user_session.get("history")
+        history.append({
+            "role": "user",
+            "content": f"Analyze this TekMOS report:\n{stdout}",
+        })
+        history.append({"role": "assistant", "content": llm_text})
+        cl.user_session.set("history", history)
     except Exception as e:
         await status.remove()
         await cl.Message(
@@ -266,6 +275,15 @@ async def _handle_dual_pdf(pdf_els):
 
         llm_text = llm_response.choices[0].message.content or stdout1
         await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+
+        # Preserve conversation context for follow-up questions
+        history = cl.user_session.get("history")
+        history.append({
+            "role": "user",
+            "content": f"Compare these 2 TekMOS reports:\n{formatted}",
+        })
+        history.append({"role": "assistant", "content": llm_text})
+        cl.user_session.set("history", history)
     except Exception as e:
         await status.remove()
         await cl.Message(
