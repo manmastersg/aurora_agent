@@ -20,6 +20,41 @@ def format_file_size(size_bytes: int) -> str:
     return f"{size_bytes / 1024:.1f} KB"
 
 
+async def _stream_llm_response(
+    client: AsyncOpenAI,
+    model_name: str,
+    messages: list,
+    enable_thinking: bool,
+    author: str = "TekMOS Analyzer",
+) -> str:
+    """Call LLM with streaming and show progressive text. Returns full response text.
+
+    Shows a '🧠 Analyzing results…' indicator while waiting for the first token,
+    then streams each token into a progressively updating message.
+    """
+    thinking_msg = cl.Message(content="🧠 Analyzing results…", author=author)
+    await thinking_msg.send()
+
+    msg = cl.Message(content="", author=author)
+    await msg.send()
+    await thinking_msg.remove()
+
+    full_content = ""
+    stream = await client.chat.completions.create(
+        model=model_name,
+        messages=messages,
+        stream=True,
+        extra_body={"enable_thinking": enable_thinking},
+    )
+    async for chunk in stream:
+        delta = chunk.choices[0].delta
+        if delta.content:
+            full_content += delta.content
+            await msg.stream_token(delta.content)
+
+    return full_content
+
+
 # Load LLM Configuration from llm_settings.json
 # Note: This is called fresh each time to pick up any settings changes
 def load_llm_config():
@@ -198,37 +233,47 @@ async def _handle_single_pdf(pdf_el):
             base_url=llm_config["base_url"], api_key=llm_config["api_key"]
         )
         model_name = llm_config["model"]
+        stream_enabled = llm_config.get("enable_streaming", False)
 
-        llm_response = await client.chat.completions.create(
-            model=model_name,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a video quality analyst. "
-                        "Explain TekMOS results in plain, human-friendly language. "
-                        "Do not use functions or tool calls."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        "Here are the TekMOS analysis results from an Aurora video report:\n\n"
-                        f"{stdout}\n\n"
-                        "Please analyze these results and explain:\n"
-                        "1. What the TekMOS score tells us about the video quality.\n"
-                        "2. What each distortion type means in plain language.\n"
-                        "3. The overall severity and likely causes.\n"
-                        "4. Any practical recommendations.\n\n"
-                        "Keep it concise and easy to understand."
-                    ),
-                },
-            ],
-            stream=False,
-        )
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a video quality analyst. "
+                    "Explain TekMOS results in plain, human-friendly language. "
+                    "Do not use functions or tool calls."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Here are the TekMOS analysis results from an Aurora video report:\n\n"
+                    f"{stdout}\n\n"
+                    "Please analyze these results and explain:\n"
+                    "1. What the TekMOS score tells us about the video quality.\n"
+                    "2. What each distortion type means in plain language.\n"
+                    "3. The overall severity and likely causes.\n"
+                    "4. Any practical recommendations.\n\n"
+                    "Keep it concise and easy to understand."
+                ),
+            },
+        ]
 
-        llm_text = llm_response.choices[0].message.content or stdout
-        await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+        if stream_enabled:
+            llm_text = await _stream_llm_response(
+                client, model_name, messages,
+                llm_config.get("enable_thinking", False),
+            )
+            llm_text = llm_text or stdout
+        else:
+            llm_response = await client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                stream=False,
+                extra_body={"enable_thinking": llm_config.get("enable_thinking", False)},
+            )
+            llm_text = llm_response.choices[0].message.content or stdout
+            await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
 
         # Preserve conversation context for follow-up questions
         history = cl.user_session.get("history")
@@ -316,41 +361,51 @@ async def _handle_dual_pdf(pdf_els):
             base_url=llm_config["base_url"], api_key=llm_config["api_key"]
         )
         model_name = llm_config["model"]
+        stream_enabled = llm_config.get("enable_streaming", False)
 
-        llm_response = await client.chat.completions.create(
-            model=model_name,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a video quality analyst specializing in "
-                        "comparative TekMOS reports. Explain differences "
-                        "between multiple video quality assessments in plain "
-                        "language. Do not use functions or tool calls."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        "Compare the following TekMOS analysis results from "
-                        "2 Aurora video reports:\n\n"
-                        f"{formatted}\n\n"
-                        "Please provide:\n"
-                        "1. A score comparison summary (which file has "
-                        "better/worse quality)\n"
-                        "2. Key differences in distortion profiles\n"
-                        "3. Which video has worse quality and why\n"
-                        "4. Practical recommendations for the "
-                        "worse-performing file(s)\n\n"
-                        "Keep it concise and easy to understand."
-                    ),
-                },
-            ],
-            stream=False,
-        )
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a video quality analyst specializing in "
+                    "comparative TekMOS reports. Explain differences "
+                    "between multiple video quality assessments in plain "
+                    "language. Do not use functions or tool calls."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Compare the following TekMOS analysis results from "
+                    "2 Aurora video reports:\n\n"
+                    f"{formatted}\n\n"
+                    "Please provide:\n"
+                    "1. A score comparison summary (which file has "
+                    "better/worse quality)\n"
+                    "2. Key differences in distortion profiles\n"
+                    "3. Which video has worse quality and why\n"
+                    "4. Practical recommendations for the "
+                    "worse-performing file(s)\n\n"
+                    "Keep it concise and easy to understand."
+                ),
+            },
+        ]
 
-        llm_text = llm_response.choices[0].message.content or stdout1
-        await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
+        if stream_enabled:
+            llm_text = await _stream_llm_response(
+                client, model_name, messages,
+                llm_config.get("enable_thinking", False),
+            )
+            llm_text = llm_text or stdout1
+        else:
+            llm_response = await client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                stream=False,
+                extra_body={"enable_thinking": llm_config.get("enable_thinking", False)},
+            )
+            llm_text = llm_response.choices[0].message.content or stdout1
+            await cl.Message(content=llm_text, author="TekMOS Analyzer").send()
 
         # Preserve conversation context for follow-up questions
         history = cl.user_session.get("history")
