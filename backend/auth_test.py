@@ -54,6 +54,7 @@ async def run_tekmos_analyzer(pdf_path: str, status: cl.Message) -> str:
         *cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
     )
 
     stdout_lines = []
