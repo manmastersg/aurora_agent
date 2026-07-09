@@ -223,7 +223,7 @@ After making changes and restarting:
 ## Quick Reference — File Locations
 
 ```
-/home/user/projects/aurorai/
+/home/user/projects/acexpert/
 ├── .chainlit/
 │   └── config.toml              ← App name, branding toggles
 ├── frontend/

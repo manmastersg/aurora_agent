@@ -209,13 +209,13 @@ The LLM response is sent as a single `cl.Message`. Optionally, pre-pend a lightw
 
 ## Files Touched
 
-- **`/home/user/projects/aurorai/backend/auth_test.py`**
+- **`/home/user/projects/acexpert/backend/auth_test.py`**
   - Refactor PDF detection to collect all PDFs
   - Add `process_multiple_pdfs()` handler
   - Build comparison data structure
   - Route to single-file or multi-file flow based on count
 
-- **`/home/user/projects/aurorai/backend/tekmos_analyzer.py`** — no changes required
+- **`/home/user/projects/acexpert/backend/tekmos_analyzer.py`** — no changes required
 
 ## Future Consideration
 

@@ -29,30 +29,58 @@ async def _stream_llm_response(
 ) -> str:
     """Call LLM with streaming and show progressive text. Returns full response text.
 
-    Shows a '🧠 Analyzing results…' indicator while waiting for the first token,
-    then streams each token into a progressively updating message.
+    Shows a single message with a live timer ('🧠 Analyzing results… 5s') that
+    increments every second while waiting for the first token. When the first
+    token arrives, the timer is replaced seamlessly by the streaming output
+    in the same message — no flash, no remove/re-add.
     """
-    thinking_msg = cl.Message(content="🧠 Analyzing results…", author=author)
-    await thinking_msg.send()
-
-    msg = cl.Message(content="", author=author)
+    msg = cl.Message(content="🧠 Analyzing results… 0s", author=author)
     await msg.send()
-    await thinking_msg.remove()
+
+    start = time.monotonic()
+    timer_task = None
+
+    async def _update_timer():
+        """Update elapsed seconds on the message every 1s until cancelled."""
+        try:
+            while True:
+                await asyncio.sleep(1)
+                elapsed = int(time.monotonic() - start)
+                msg.content = f"🧠 Analyzing results… {elapsed}s"
+                await msg.update()
+        except asyncio.CancelledError:
+            pass
+
+    timer_task = asyncio.create_task(_update_timer())
 
     full_content = ""
-    stream = await client.chat.completions.create(
-        model=model_name,
-        messages=messages,
-        stream=True,
-        extra_body={"enable_thinking": enable_thinking},
-    )
-    async for chunk in stream:
-        if not chunk.choices:
-            continue
-        delta = chunk.choices[0].delta
-        if delta.content:
-            full_content += delta.content
-            await msg.stream_token(delta.content)
+    try:
+        stream = await client.chat.completions.create(
+            model=model_name,
+            messages=messages,
+            stream=True,
+            extra_body={"enable_thinking": enable_thinking},
+        )
+
+        first_token = True
+        async for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                if first_token:
+                    timer_task.cancel()
+                    timer_task = None
+                    full_content = delta.content
+                    msg.content = delta.content
+                    await msg.update()
+                    first_token = False
+                else:
+                    full_content += delta.content
+                    await msg.stream_token(delta.content)
+    finally:
+        if timer_task is not None and not timer_task.done():
+            timer_task.cancel()
 
     return full_content
 
@@ -228,9 +256,6 @@ async def _handle_single_pdf(pdf_el):
 
     try:
         stdout = await run_tekmos_analyzer(tmp_path, status)
-        # Keep the status visible — update to completion message
-        status.content = "✅ Analysis complete"
-        await status.update()
 
         llm_config = load_llm_config()
         client = AsyncOpenAI(
@@ -337,9 +362,6 @@ async def _handle_dual_pdf(pdf_els):
 
         # Process file 2 with live progress
         stdout2 = await run_tekmos_analyzer(tmp_paths[1], status)
-        # Keep the status visible — update to completion message
-        status.content = "✅ Comparison analysis complete"
-        await status.update()
 
         # Parse both results
         data1 = parse_tekmos_output(stdout1, names[0])

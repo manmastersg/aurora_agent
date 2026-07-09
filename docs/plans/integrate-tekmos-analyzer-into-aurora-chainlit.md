@@ -2,9 +2,9 @@
 
 ## 1. Overview
 
-Integrate the standalone `tekmos_analyzer.py` script into the Aurora Chainlit backend (`/home/user/projects/aurorai/backend/auth_test.py`) so users can upload an Aurora-report PDF and receive a structured TekMOS analysis (score chart metrics + distortion-map breakdown) directly in the chat.
+Integrate the standalone `tekmos_analyzer.py` script into the Aurora Chainlit backend (`/home/user/projects/acexpert/backend/auth_test.py`) so users can upload an Aurora-report PDF and receive a structured TekMOS analysis (score chart metrics + distortion-map breakdown) directly in the chat.
 
-**Target repo:** `/home/user/projects/aurorai/`
+**Target repo:** `/home/user/projects/acexpert/`
 
 ## 2. Prerequisites & Constraints
 
@@ -30,11 +30,11 @@ Integrate the standalone `tekmos_analyzer.py` script into the Aurora Chainlit ba
 ### Phase 1 — Minimal viable integration
 
 - [ ] **Verify dependencies in backend venv**
-  - Command: `cd /home/user/projects/aurorai/backend && uv run python -c "import numpy, PIL, pypdf; print('OK')"`
-  - If missing: `cd /home/user/projects/aurorai/backend && uv add numpy pillow pypdf`
+  - Command: `cd /home/user/projects/acexpert/backend && uv run python -c "import numpy, PIL, pypdf; print('OK')"`
+  - If missing: `cd /home/user/projects/acexpert/backend && uv add numpy pillow pypdf`
 
 - [ ] **Copy script into backend**
-  - Command: `cp /home/user/tekmos_analyzer.py /home/user/projects/aurorai/backend/tekmos_analyzer.py`
+  - Command: `cp /home/user/tekmos_analyzer.py /home/user/projects/acexpert/backend/tekmos_analyzer.py`
 
 - [ ] **Add PDF upload handler to `auth_test.py`**
   - Detect PDF uploads via `message.elements` in the `@cl.on_message` handler.
