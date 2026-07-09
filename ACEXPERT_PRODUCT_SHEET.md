@@ -8,13 +8,13 @@
 
 Technical reports in PDF format are where critical data lives — but extracting that data is anything but straightforward.
 
-| Problem | Impact |
-|---|---|
-| Charts are embedded as images — no machine-readable data underneath | Analysts must study screen after screen, manually recording values |
-| Color-coded visual regions can't be copied, searched, or quantified | Key patterns and proportions are described in prose, not measured |
-| Multi-page reports with mixed content (text + charts + tables) | Finding the right page is a hunt — often across dozens of pages |
-| Manual comparisons between report versions are slow and subjective | "Slightly worse" replaces "3.2× increase in category X" |
-| Existing extraction tools read words, but ignore the visual story in charts | You get text, not the data that matters |
+| Problem                                                                     | Impact                                                             |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Charts are embedded as images — no machine-readable data underneath         | Analysts must study screen after screen, manually recording values |
+| Color-coded visual regions can't be copied, searched, or quantified         | Key patterns and proportions are described in prose, not measured  |
+| Multi-page reports with mixed content (text + charts + tables)              | Finding the right page is a hunt — often across dozens of pages    |
+| Manual comparisons between report versions are slow and subjective          | "Slightly worse" replaces "3.2× increase in category X"            |
+| Existing extraction tools read words, but ignore the visual story in charts | You get text, not the data that matters                            |
 
 The result: hours of manual review, inconsistent assessments, and decisions guided by gut feel rather than hard numbers.
 
@@ -43,6 +43,7 @@ Every color-coded region in a chart is classified against the chart's own refere
 
 **📊 Structured Results**
 Outputs include:
+
 - **Key metrics** — numerical values extracted directly from chart text (averages, ranges, totals)
 - **Category breakdown** — absolute pixel counts and percentage share for every color-coded region
 - **Comparison mode** — upload two PDFs and receive a structured side-by-side difference analysis
@@ -57,14 +58,14 @@ A modern chat-based interface with real-time progress tracking, status updates a
 
 ## How It Works
 
-| Layer | Benefit |
-|---|---|
-| **Chart detection engine** | Finds the right pages automatically — no manual page hunting |
-| **Text recognition** | Reads labels, scores, and legends even from scanned or image-based PDFs |
-| **Visual analysis** | Decodes color-coded chart regions down to the pixel |
-| **Quantification engine** | Produces exact percentages — not subjective "looks like" estimates |
-| **AI interpretation** | Converts numbers into actionable, plain-language conclusions |
-| **Conversational UI** | Upload, ask follow-ups, compare reports — all in one thread |
+| Layer                      | Benefit                                                                 |
+| -------------------------- | ----------------------------------------------------------------------- |
+| **Chart detection engine** | Finds the right pages automatically — no manual page hunting            |
+| **Text recognition**       | Reads labels, scores, and legends even from scanned or image-based PDFs |
+| **Visual analysis**        | Decodes color-coded chart regions down to the pixel                     |
+| **Quantification engine**  | Produces exact percentages — not subjective "looks like" estimates      |
+| **AI interpretation**      | Converts numbers into actionable, plain-language conclusions            |
+| **Conversational UI**      | Upload, ask follow-ups, compare reports — all in one thread             |
 
 ---
 
@@ -89,8 +90,8 @@ A modern chat-based interface with real-time progress tracking, status updates a
 
 ---
 
-*Acexpert turns static PDF charts into interactive, quantified intelligence — so you spend your time on decisions, not data extraction.*
+_Acexpert turns static PDF charts into interactive, quantified intelligence — so you spend your time on decisions, not data extraction._
 
 ---
 
-*For deployment, configuration, and contribution guides, see the project documentation.*
+_For deployment, configuration, and contribution guides, see the project documentation._
